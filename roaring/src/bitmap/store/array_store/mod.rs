@@ -1,5 +1,6 @@
 mod scalar;
-mod vector;
+#[cfg(feature = "simd")]
+mod simd_sse42;
 mod visitor;
 
 use crate::bitmap::store::array_store::visitor::{CardinalityCounter, VecWriter};
@@ -256,12 +257,16 @@ impl ArrayStore {
     }
 
     pub fn intersection_len(&self, other: &Self) -> u64 {
-        let mut visitor = CardinalityCounter::new();
         #[cfg(feature = "simd")]
-        vector::and(self.as_slice(), other.as_slice(), &mut visitor);
+        {
+            simd_sse42::intersect_count_sorted(self.as_slice(), other.as_slice()) as u64
+        }
         #[cfg(not(feature = "simd"))]
-        scalar::and(self.as_slice(), other.as_slice(), &mut visitor);
-        visitor.into_inner()
+        {
+            let mut visitor = CardinalityCounter::new();
+            scalar::and(self.as_slice(), other.as_slice(), &mut visitor);
+            visitor.into_inner()
+        }
     }
 
     pub fn intersection_len_interval(&self, interval: &Interval) -> u64 {
@@ -419,9 +424,6 @@ impl BitOr<Self> for &ArrayStore {
         #[allow(clippy::suspicious_arithmetic_impl)]
         let capacity = self.vec.len() + rhs.vec.len();
         let mut visitor = VecWriter::new(capacity);
-        #[cfg(feature = "simd")]
-        vector::or(self.as_slice(), rhs.as_slice(), &mut visitor);
-        #[cfg(not(feature = "simd"))]
         scalar::or(self.as_slice(), rhs.as_slice(), &mut visitor);
         ArrayStore::from_vec_unchecked(visitor.into_inner())
     }
@@ -431,12 +433,18 @@ impl BitAnd<Self> for &ArrayStore {
     type Output = ArrayStore;
 
     fn bitand(self, rhs: Self) -> Self::Output {
-        let mut visitor = VecWriter::new(self.vec.len().min(rhs.vec.len()));
         #[cfg(feature = "simd")]
-        vector::and(self.as_slice(), rhs.as_slice(), &mut visitor);
+        {
+            ArrayStore::from_vec_unchecked(
+                simd_sse42::intersect_sorted(self.as_slice(), rhs.as_slice()),
+            )
+        }
         #[cfg(not(feature = "simd"))]
-        scalar::and(self.as_slice(), rhs.as_slice(), &mut visitor);
-        ArrayStore::from_vec_unchecked(visitor.into_inner())
+        {
+            let mut visitor = VecWriter::new(self.vec.len().min(rhs.vec.len()));
+            scalar::and(self.as_slice(), rhs.as_slice(), &mut visitor);
+            ArrayStore::from_vec_unchecked(visitor.into_inner())
+        }
     }
 }
 
@@ -445,9 +453,7 @@ impl BitAndAssign<&Self> for ArrayStore {
     fn bitand_assign(&mut self, rhs: &Self) {
         #[cfg(feature = "simd")]
         {
-            let mut visitor = VecWriter::new(self.vec.len().min(rhs.vec.len()));
-            vector::and(self.as_slice(), rhs.as_slice(), &mut visitor);
-            self.vec = visitor.into_inner()
+            self.vec = simd_sse42::intersect_sorted(self.as_slice(), rhs.as_slice());
         }
         #[cfg(not(feature = "simd"))]
         {
@@ -470,12 +476,18 @@ impl Sub<Self> for &ArrayStore {
     type Output = ArrayStore;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        let mut visitor = VecWriter::new(self.vec.len());
         #[cfg(feature = "simd")]
-        vector::sub(self.as_slice(), rhs.as_slice(), &mut visitor);
+        {
+            ArrayStore::from_vec_unchecked(
+                simd_sse42::difference_sorted(self.as_slice(), rhs.as_slice()),
+            )
+        }
         #[cfg(not(feature = "simd"))]
-        scalar::sub(self.as_slice(), rhs.as_slice(), &mut visitor);
-        ArrayStore::from_vec_unchecked(visitor.into_inner())
+        {
+            let mut visitor = VecWriter::new(self.vec.len());
+            scalar::sub(self.as_slice(), rhs.as_slice(), &mut visitor);
+            ArrayStore::from_vec_unchecked(visitor.into_inner())
+        }
     }
 }
 
@@ -484,9 +496,7 @@ impl SubAssign<&Self> for ArrayStore {
     fn sub_assign(&mut self, rhs: &Self) {
         #[cfg(feature = "simd")]
         {
-            let mut visitor = VecWriter::new(self.vec.len().min(rhs.vec.len()));
-            vector::sub(self.as_slice(), rhs.as_slice(), &mut visitor);
-            self.vec = visitor.into_inner()
+            self.vec = simd_sse42::difference_sorted(self.as_slice(), rhs.as_slice());
         }
         #[cfg(not(feature = "simd"))]
         {
@@ -512,9 +522,6 @@ impl BitXor<Self> for &ArrayStore {
         #[allow(clippy::suspicious_arithmetic_impl)]
         let capacity = self.vec.len() + rhs.vec.len();
         let mut visitor = VecWriter::new(capacity);
-        #[cfg(feature = "simd")]
-        vector::xor(self.as_slice(), rhs.as_slice(), &mut visitor);
-        #[cfg(not(feature = "simd"))]
         scalar::xor(self.as_slice(), rhs.as_slice(), &mut visitor);
         ArrayStore::from_vec_unchecked(visitor.into_inner())
     }

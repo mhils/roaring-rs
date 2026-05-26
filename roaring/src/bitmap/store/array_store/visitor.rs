@@ -1,6 +1,3 @@
-#[cfg(feature = "simd")]
-use crate::bitmap::store::array_store::vector::swizzle_to_front;
-
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
@@ -12,8 +9,6 @@ use alloc::vec::Vec;
 /// their results. Future work can utilize the exiting algorithms to trivially implement
 /// computing the cardinality of an operation without materializng a new bitmap.
 pub trait BinaryOperationVisitor {
-    #[cfg(feature = "simd")]
-    fn visit_vector(&mut self, value: core::simd::u16x8, mask: u8);
     fn visit_scalar(&mut self, value: u16);
     fn visit_slice(&mut self, values: &[u16]);
 }
@@ -39,20 +34,6 @@ impl VecWriter {
 }
 
 impl BinaryOperationVisitor for VecWriter {
-    #[cfg(feature = "simd")]
-    fn visit_vector(&mut self, value: core::simd::u16x8, mask: u8) {
-        let result = swizzle_to_front(value, mask);
-
-        // This idiom is better than subslicing result, as it compiles down to an unaligned vector
-        // store instr.
-        // A more straightforward, but unsafe way would be ptr::write_unaligned and Vec::set_len
-        // Writing a vector at once is why the vectorized algorithms do not operate in place
-        // first write the entire vector
-        self.vec.extend_from_slice(&result.as_array()[..]);
-        // next truncate the masked out values
-        self.vec.truncate(self.vec.len() - (result.len() - mask.count_ones() as usize));
-    }
-
     fn visit_scalar(&mut self, value: u16) {
         self.vec.push(value)
     }
@@ -77,11 +58,6 @@ impl CardinalityCounter {
 }
 
 impl BinaryOperationVisitor for CardinalityCounter {
-    #[cfg(feature = "simd")]
-    fn visit_vector(&mut self, _value: core::simd::u16x8, mask: u8) {
-        self.count += mask.count_ones() as usize;
-    }
-
     fn visit_scalar(&mut self, _value: u16) {
         self.count += 1;
     }

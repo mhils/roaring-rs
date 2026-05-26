@@ -5,6 +5,7 @@ resolver = "2"
 [workspace.dependencies]
 roaring = { path = "roaring" }
 
+archmage = "0.9"
 bytemuck = "1.21.0"
 byteorder = "1.5.0"
 criterion = "0.5"
